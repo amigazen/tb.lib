@@ -1,0 +1,76 @@
+# SMakefile for tb.lib - AISS Image Toolkit Static Library
+
+# Library name
+LIBRARY = tb.lib
+
+# Compiler and tools
+CC = sc
+LINK = slink
+AR = oml
+
+# Compiler options (C89/ANSI C compliant)
+SCOPTIONS = PARAMETERS=REGISTER UNSIGNEDCHARS CODE=NEAR DATA=NEAR \
+            NOSTACKCHECK NOCONSTLIBBASE NOMULTIPLEINCLUDES STRINGMERGE \
+            MEMORYSIZE=HUGE NOERRORREXX OPTIMIZE \
+            IDIR=include IDIR=include:
+
+# Source files (in current directory)
+SOURCES = tb_init.c tb_error.c tb_cache.c tb_validate.c \
+          tb_util.c tb_image.c tb_list.c tb_bitmap.c \
+          tb_bitmapimage.c tb_speedbar.c tb_gadtools.c
+
+# Object files
+OBJECTS = tb_init.o tb_error.o tb_cache.o tb_validate.o tb_util.o \
+          tb_image.o tb_list.o tb_bitmap.o tb_bitmapimage.o \
+          tb_speedbar.o tb_gadtools.o
+
+# Default target: build the library
+all: $(LIBRARY)
+
+# Build the static library
+$(LIBRARY): $(OBJECTS)
+	$(AR) $(LIBRARY) $(OBJECTS)
+
+# Compilation rule for .c to .o
+.c.o:
+	$(CC) $(SCOPTIONS) $*.c OBJNAME=$*.o
+
+# Specific dependencies
+tb_init.o: tb_init.c tb_private.h include/libraries/tb.h
+tb_error.o: tb_error.c tb_private.h include/libraries/tb.h
+tb_cache.o: tb_cache.c tb_private.h include/libraries/tb.h
+tb_validate.o: tb_validate.c tb_private.h include/libraries/tb.h
+tb_util.o: tb_util.c tb_private.h include/libraries/tb.h
+tb_image.o: tb_image.c tb_private.h include/libraries/tb.h
+tb_list.o: tb_list.c tb_private.h include/libraries/tb.h
+tb_bitmap.o: tb_bitmap.c tb_private.h include/libraries/tb.h
+tb_bitmapimage.o: tb_bitmapimage.c tb_private.h include/libraries/tb.h
+tb_speedbar.o: tb_speedbar.c tb_private.h include/libraries/tb.h
+tb_gadtools.o: tb_gadtools.c tb_private.h include/libraries/tb.h
+
+# Clean target
+clean:
+	-delete $(OBJECTS) $(LIBRARY) QUIET
+
+# Install target - copy library and headers to SDK
+install: $(LIBRARY)
+	@echo "Installing tb.lib to SDK..."
+	-copy $(LIBRARY) TO /SDK/lib/$(LIBRARY) CLONE
+	-copy include/libraries/tb.h TO /SDK/Include_h/libraries/tb.h CLONE
+	-copy include/libraries/tb_symbols.h TO /SDK/Include_h/libraries/tb_symbols.h CLONE
+
+# Help target
+help:
+	@echo "tb.lib Build System"
+	@echo "==================="
+	@echo ""
+	@echo "Targets:"
+	@echo "  all      - Build the tb.lib static library"
+	@echo "  clean    - Remove build artifacts"
+	@echo "  install  - Install library and headers to SDK"
+	@echo "  help     - Show this help message"
+	@echo ""
+	@echo "Usage:"
+	@echo "  smake all      - Build tb.lib"
+	@echo "  smake clean    - Clean build files"
+	@echo "  smake install  - Install to SDK"

@@ -1,0 +1,1380 @@
+TABLE OF CONTENTS
+
+tb.lib/NewTBImage
+tb.lib/DisposeTBImage
+tb.lib/NewBitMapFromTBImage
+tb.lib/NewBitmapImageFromTBImage
+tb.lib/NewSpeedButtonNodeFromTBImage
+tb.lib/NewGadtoolsButtonFromTBImage
+tb.lib/NewSpeedBarFromTBImageList
+tb.lib/GetTBImageName
+tb.lib/NewTBImageList
+tb.lib/DisposeTBImageList
+tb.lib/AddTBImageToList
+tb.lib/GetTBImageFromList
+tb.lib/GetAllBitMapsFromTBImageList
+tb.lib/GetAllBitmapImagesFromTBImageList
+tb.lib/FreeBitMapFromTBImage
+tb.lib/TBImagesExists
+tb.lib/TBErr
+
+tb.lib/NewTBImage                                         tb.lib/NewTBImage
+
+    NAME
+        NewTBImage -- Create a new TBImage object.
+
+    INTRODUCTION
+        The tb.lib provides an easy-to-use API for working with AISS
+        (Amiga Image Storage System) images in AmigaOS applications.
+
+        TBImage and TBImageList are opaque pointer types. The structures
+        are not defined in the public header file - you must work with them
+        only through the provided tb.lib functions. Do not attempt to
+        access internal fields or free the structures directly. This design
+        allows the library to maintain binary compatibility across versions
+        while evolving the internal implementation.
+
+        All functions follow the Amiga API naming conventions:
+        - New/Dispose for object creation and cleanup
+        - Pointer-only access to opaque structures
+        - Tag-based configuration using TagItem lists
+
+        CACHING:
+        The library implements automatic per-process caching of TBImage
+        objects. When multiple clients in the same process (or sub-tasks
+        spawned by that process) request the same image (same name, screen,
+        precision, and size mask), they share the same TBImage object with
+        reference counting. This avoids duplicate loading of the same image
+        data and reduces memory usage.
+
+        The cache is process-local - each process that links the static
+        library has its own cache. System-wide sharing across multiple
+        processes would require converting to a shared library (.library)
+        and is not currently implemented.
+
+
+    SYNOPSIS
+        image = NewTBImage(imageName, screen, precision, tagList);
+        D0                        A0         A1      D0        A2
+
+        TBImage *NewTBImage(STRPTR imageName, struct Screen *screen,
+                            ULONG precision, struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a new TBImage object that represents an AISS
+        image. The TBImage object automatically loads all available states
+        (normal, ghosted, hovered, selected) for all requested sizes.
+
+        Before loading images, the library validates that:
+        - The TBIMAGES: assign exists and points to a valid directory
+        - The directory contains image files as per AISS documentation
+        - The requested image name matches AISS naming conventions
+
+        The imageName parameter should be one of the AISS image identifiers
+        as documented in the AISSClassic documentation (e.g., "add", "copy",
+        "save", "align_bottom", "font_bold", etc.).
+
+        The TBImage object loads all available states for all requested sizes
+        when created, so they can be accessed efficiently later without
+        reloading. If a requested size is not available, the library will
+        automatically scale from the nearest available size.
+
+        If the TBIMAGES: assign is not found, the directory is empty, or
+        image files are invalid, appropriate error codes are set and can be
+        retrieved via TBErr().
+
+    INPUTS
+        imageName - Name of the image as per AISS documentation (e.g., "add",
+            "copy", "save", "align_bottom", "font_bold"). This should not
+            include any prefix or suffix. See the AISSClassic documentation
+            for the complete list of available image names.
+
+        screen - Pointer to the screen to remap the image colors to. Can be
+            NULL, in which case the public screen will be locked and used.
+            The screen is used for color remapping when converting images
+            to various formats. If NULL is passed, the library will call
+            LockPubScreen(NULL) internally.
+
+        precision - Color allocation precision. See PRECISION_* defines in
+            <graphics/view.h>. Common values:
+            PRECISION_ICON - Fast, good quality (default)
+            PRECISION_IMAGE - Better quality, slower
+            PRECISION_EXACT - Best quality, slowest
+
+        tagList - Tag items for configuration. Can be NULL. Supported tags:
+            TBA_SizeMask (ULONG) - Bit mask specifying which sizes to load.
+                Multiple sizes can be specified by OR'ing the flags:
+                TBA_Size24 - Load 24x24 pixel images
+                TBA_Size16 - Load 16x16 pixel images
+                TBA_Size32 - Load 32x32 pixel images (future expansion)
+                TBA_Size256 - Load 256x256 pixel images (future expansion)
+                If not specified, defaults to (TBA_Size24 | TBA_Size16).
+
+            If a requested size is not available, the library will automatically
+            scale from the nearest available size. For example, if TBA_Size32
+            is requested but only 24x24 exists, it will automatically scale
+            up from 24x24.
+
+    RESULT
+        image - Pointer to an opaque TBImage object, or NULL if the image could
+            not be created. Use TBErr() to get the error code.
+
+            The TBImage structure is opaque - you must not access its fields
+            directly. Use the provided tb.lib functions to interact with
+            TBImage objects.
+
+    EXAMPLE
+        TBImage *saveImage;
+        struct Screen *screen;
+        struct TagItem tags[3];
+
+        screen = LockPubScreen(NULL);
+        if (screen)
+        {
+            tags[0].ti_Tag = TBA_SizeMask;
+            tags[0].ti_Data = TBA_Size24 | TBA_Size16;
+            tags[1].ti_Tag = TAG_DONE;
+
+            saveImage = NewTBImage("save", screen, PRECISION_ICON, tags);
+            if (saveImage)
+            {
+                /* TBImage now has all states (normal, ghosted, hovered, selected)
+                 * loaded for both 24x24 and 16x16 sizes */
+                DisposeTBImage(saveImage);
+            }
+            UnlockPubScreen(NULL);
+        }
+
+    NOTES
+        The TBImage structure is opaque. You must not access its internal
+        fields directly. All interaction with TBImage objects must be through
+        the provided tb.lib functions.
+
+        The TBImage object internally loads all available image states
+        (normal, ghosted, hovered, selected) for all requested sizes when
+        created. This allows efficient state and size switching without
+        reloading images.
+
+        If multiple clients in the same process request the same image
+        (same name, screen, precision, and size mask), they will share the
+        same cached TBImage object. The library uses reference counting to
+        manage the shared object - it is only freed when all references are
+        disposed.
+
+        If a screen pointer is provided, it must remain valid for the lifetime
+        of the object. Do not unlock or close the screen while the TBImage is
+        in use. If NULL was passed, the library manages the screen lock
+        internally and will unlock it when the TBImage is disposed.
+
+        The imageName must match one of the identifiers from the AISSClassic
+        documentation. If it doesn't match, TBERR_INVALIDNAME is returned.
+
+        The library validates the TBIMAGES: assign and directory structure
+        before attempting to load images:
+        - If TBIMAGES: assign is not found or not set, TBERR_ASSIGNNOTFOUND
+          is returned
+        - If the directory exists but is empty (no image files), 
+          TBERR_DIRECTORYEMPTY is returned
+        - If the directory is invalid or unreadable, TBERR_DIRECTORYINVALID
+          is returned
+        - If the image file for the requested name doesn't exist,
+          TBERR_FILENOTFOUND is returned
+        - If an image file exists but is corrupted or in an invalid format
+          (cannot be loaded by datatypes), TBERR_INVALIDIMAGE is returned
+
+        If a requested size is not available, the library will automatically
+        scale from the nearest available size. Scaling quality depends on the
+        precision setting.
+
+    SEE ALSO
+        DisposeTBImage(), NewBitMapFromTBImage(), NewBitmapImageFromTBImage()
+
+tb.lib/DisposeTBImage                                 tb.lib/DisposeTBImage
+
+    NAME
+        DisposeTBImage -- Dispose a TBImage object and all associated resources.
+
+    SYNOPSIS
+        DisposeTBImage(image);
+        A0
+
+        VOID DisposeTBImage(TBImage *);
+
+    FUNCTION
+        This function disposes of a TBImage object and all resources associated
+        with it, including all loaded bitmaps for all states and sizes,
+        BOOPSI objects, and internal data structures.
+
+        If the TBImage was created with a NULL screen pointer, this function
+        will also unlock the public screen that was locked internally.
+
+    INPUTS
+        image - Pointer to an opaque TBImage object returned by NewTBImage().
+            It is safe to pass NULL.
+
+    EXAMPLE
+        TBImage *image;
+
+        image = NewTBImage("save", NULL, PRECISION_ICON, NULL);
+        if (image)
+        {
+            /* Use image */
+            DisposeTBImage(image);  /* Also unlocks public screen if needed */
+        }
+
+    NOTES
+        You must use this function to dispose of TBImage objects. Do not attempt
+        to free the structure directly. The TBImage structure is opaque and its
+        internal layout may change between library versions.
+
+        If the TBImage is shared via the per-process cache, this function
+        decrements the reference count. The actual TBImage object is only
+        freed when all references have been disposed (reference count reaches
+        zero).
+
+        Any BitMaps, BitmapImage objects, or other resources obtained from
+        this TBImage object should be disposed of separately if they were
+        created with "copy" semantics (see individual getter functions).
+
+    SEE ALSO
+        NewTBImage()
+
+tb.lib/NewBitMapFromTBImage                     tb.lib/NewBitMapFromTBImage
+
+    NAME
+        NewBitMapFromTBImage -- Create a new BitMap structure for a specific state and size.
+
+    SYNOPSIS
+        bitmap = NewBitMapFromTBImage(image, size, state, copy);
+        D0                        A0     D0    D1     D0
+
+        struct BitMap *NewBitMapFromTBImage(TBImage *image, ULONG size,
+                                             ULONG state, BOOL copy);
+
+    FUNCTION
+        This function creates a new BitMap structure for the specified image
+        state and size. The BitMap can be used with graphics.library functions
+        for direct bitmap manipulation and rendering.
+
+        All states (normal, ghosted, hovered, selected) are automatically
+        loaded when the TBImage is created, so this function simply retrieves
+        the requested state and size.
+
+    INPUTS
+        image - Pointer to a TBImage structure returned by NewTBImage().
+
+        size - Image size. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        state - Image state. Must be one of:
+            TB_STATE_NORMAL
+            TB_STATE_GHOSTED
+            TB_STATE_HOVERED
+            TB_STATE_SELECTED
+
+        copy - If TRUE, a copy of the bitmap is created and returned. The
+            caller is responsible for freeing this copy using FreeBitMapFromTBImage().
+            If FALSE, a pointer to the internal bitmap is returned. This
+            pointer is valid only as long as the TBImage object exists and
+            must not be freed by the caller.
+
+    RESULT
+        bitmap - Pointer to a BitMap structure, or NULL if the bitmap could
+            not be obtained or the state/size combination is not available.
+
+    EXAMPLE
+        struct BitMap *normalBitmap24;
+        struct BitMap *selectedBitmap24;
+        struct BitMap *normalBitmap16;
+        TBImage *image;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            normalBitmap24 = NewBitMapFromTBImage(image, TBA_Size24,
+                                                   TB_STATE_NORMAL, FALSE);
+            selectedBitmap24 = NewBitMapFromTBImage(image, TBA_Size24,
+                                                     TB_STATE_SELECTED, FALSE);
+            normalBitmap16 = NewBitMapFromTBImage(image, TBA_Size16,
+                                                   TB_STATE_NORMAL, FALSE);
+            if (normalBitmap24 && selectedBitmap24 && normalBitmap16)
+            {
+                /* Use bitmaps - they remain valid while image exists */
+            }
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        If copy is FALSE, the returned bitmap pointer is only valid while
+        the TBImage object exists. Do not use the bitmap after calling
+        DisposeTBImage() on the image.
+
+        If copy is TRUE, you must free the returned bitmap using
+        FreeBitMapFromTBImage() when done. If copy is FALSE, the bitmap
+        is owned by the TBImage and will be freed when the TBImage is disposed.
+
+        If the requested state/size combination is not available, the library
+        will automatically attempt to scale from the nearest available size.
+        If scaling fails, NULL is returned.
+
+    SEE ALSO
+        NewBitmapImageFromTBImage(), FreeBitMapFromTBImage(), graphics.library/BltBitMap()
+
+tb.lib/NewBitmapImageFromTBImage             tb.lib/NewBitmapImageFromTBImage
+
+    NAME
+        NewBitmapImageFromTBImage -- Create a new BitmapImage BOOPSI object for a specific state and size.
+
+    SYNOPSIS
+        boopsiImage = NewBitmapImageFromTBImage(image, size, state, tagList);
+        D0                              A0     D0    D1     A2
+
+        Object *NewBitmapImageFromTBImage(TBImage *image, ULONG size,
+                                          ULONG state, struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a new BitmapImage BOOPSI object for the specified
+        image state and size. The BitmapImage object can be used with Intuition
+        gadgets and other BOOPSI interfaces.
+
+        All states (normal, ghosted, hovered, selected) are automatically
+        loaded when the TBImage is created, so this function simply retrieves
+        the requested state and size. The returned object is cached internally
+        by the TBImage; the same pointer is returned for repeated calls with
+        the same image, size, and state.
+
+    INPUTS
+        image - Pointer to a TBImage structure returned by NewTBImage().
+
+        size - Image size. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        state - Image state. Must be one of:
+            TB_STATE_NORMAL
+            TB_STATE_GHOSTED
+            TB_STATE_HOVERED
+            TB_STATE_SELECTED
+
+        tagList - Optional tag items passed to the bitmapimage class when
+            creating the object. Can be NULL. Additional bitmapimage tags
+            may be specified here; they are merged with the library's
+            internal tags (BITMAP_SourceFile, BITMAP_Screen, BITMAP_Precision,
+            BITMAP_Masking, etc.).
+
+    RESULT
+        boopsiImage - Pointer to a BitmapImage object, or NULL if the object
+            could not be obtained or the state/size combination is not available.
+
+    EXAMPLE
+        Object *normalImage24;
+        Object *selectedImage24;
+        Object *normalImage16;
+        TBImage *image;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            normalImage24 = NewBitmapImageFromTBImage(image, TBA_Size24,
+                                                      TB_STATE_NORMAL, NULL);
+            selectedImage24 = NewBitmapImageFromTBImage(image, TBA_Size24,
+                                                        TB_STATE_SELECTED, NULL);
+            normalImage16 = NewBitmapImageFromTBImage(image, TBA_Size16,
+                                                      TB_STATE_NORMAL, NULL);
+            if (normalImage24 && selectedImage24 && normalImage16)
+            {
+                /* Use BOOPSI images - they remain valid while image exists */
+            }
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        The returned object is owned by the TBImage and is cached. The
+        pointer is valid only while the TBImage object exists. Do not
+        use the object after calling DisposeTBImage() on the image. Do
+        not dispose the returned object with DisposeObject(); it is freed
+        when the TBImage is disposed.
+
+        If the requested state/size combination is not available, the library
+        will automatically attempt to scale from the nearest available size.
+        If scaling fails, NULL is returned.
+
+    SEE ALSO
+        NewBitMapFromTBImage(), bitmap_ic.doc
+
+tb.lib/NewSpeedButtonNodeFromTBImage     tb.lib/NewSpeedButtonNodeFromTBImage
+
+    NAME
+        NewSpeedButtonNodeFromTBImage -- Create a new Speedbar button node for this image.
+
+    SYNOPSIS
+        node = NewSpeedButtonNodeFromTBImage(image, size, buttonID, helpText,
+                                              userData, tagList);
+        D0                            A0     D0    D0        A1        A2      A3
+
+        struct Node *NewSpeedButtonNodeFromTBImage(TBImage *image,
+                                                    ULONG size, UWORD buttonID,
+                                                    STRPTR helpText,
+                                                    APTR userData,
+                                                    struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a Speedbar button node using the normal and
+        selected states of the TBImage for the specified size. The button node
+        is fully configured and ready to be added to a Speedbar gadget's
+        button list.
+
+        The returned node must be freed using FreeSpeedButtonNode() when no
+        longer needed.
+
+        All states are automatically available from the TBImage object, so
+        the function uses the normal state for unselected display and the
+        selected state for selected display.
+
+    INPUTS
+        image - Pointer to a TBImage structure returned by NewTBImage().
+
+        size - Image size to use for the button. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        buttonID - Numeric ID for the button. This value is stored in
+            node->sbn_Node.ln_Pri and is used to identify the button.
+
+        helpText - Optional help text string to display in the window
+            title bar when the button is selected. Can be NULL.
+
+        userData - Optional user data pointer. Can be NULL.
+
+        tagList - Additional tag items to pass to SetSpeedButtonNodeAttrsA().
+            Can be NULL. Common tags:
+            SBNA_Disabled (BOOL) - Disable the button
+            SBNA_Toggle (BOOL) - Make it a toggle button
+            SBNA_Selected (BOOL) - Initial toggle state
+            SBNA_MXGroup (ULONG) - Mutually exclusive group
+
+    RESULT
+        node - Pointer to a SpeedButtonNode structure, or NULL if the
+            button node could not be created.
+
+    EXAMPLE
+        struct Node *buttonNode;
+        TBImage *image;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            buttonNode = NewSpeedButtonNodeFromTBImage(image, TBA_Size24, 1,
+                                                        "Save the document",
+                                                        NULL, NULL);
+            if (buttonNode)
+            {
+                /* Add to Speedbar button list */
+                AddTail(&speedbarList, buttonNode);
+            }
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        The button node uses the normal state image for unselected display
+        and the selected state image for selected display. If the selected
+        state is not available, the normal state is used for both.
+
+        The button node is independent of the TBImage object once created.
+        You can free the TBImage object and the button node will continue
+        to function (it has its own copies of the images).
+
+        If the requested size is not available, the library will automatically
+        scale from the nearest available size.
+
+    SEE ALSO
+        speedbar_gc.doc, FreeSpeedButtonNode(), AllocSpeedButtonNodeA(),
+        NewSpeedBarFromTBImageList()
+
+tb.lib/NewSpeedBarFromTBImageList           tb.lib/NewSpeedBarFromTBImageList
+
+    NAME
+        NewSpeedBarFromTBImageList -- Create a complete Speedbar gadget from a TBImageList.
+
+    SYNOPSIS
+        gadget = NewSpeedBarFromTBImageList(list, size, imageNames, buttonIDs,
+                                            helpTexts, left, top, width, height,
+                                            tagList);
+        D0                              A0    D0     A1        A2         D2   D3  D4    D5     A3
+
+        Object *NewSpeedBarFromTBImageList(TBImageList *list,
+                                           ULONG size,
+                                           STRPTR *imageNames,
+                                           UWORD *buttonIDs,
+                                           STRPTR *helpTexts,
+                                           WORD left, WORD top,
+                                           WORD width, WORD height,
+                                           struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a complete Speedbar gadget from a TBImageList
+        in a single call. It automatically creates button nodes for all
+        specified images, loads the images lazily if needed, and creates
+        the Speedbar gadget object.
+
+        This is much more convenient than manually iterating through the list
+        and creating individual button nodes.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object. The images will be loaded
+            lazily if they haven't been loaded yet.
+
+        size - Image size to use for all buttons. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        imageNames - NULL-terminated array of image name strings (e.g.,
+            {"save", "open", "new", NULL}). These must match image names
+            registered in the list (via TBA_ImageNames or AddTBImageToList()).
+
+        buttonIDs - Array of button IDs, one for each image. Can be NULL,
+            in which case sequential IDs starting from 1 will be used.
+
+        helpTexts - NULL-terminated array of help text strings, one for each
+            image. Can be NULL if no help text is desired. Array must have
+            the same number of elements as imageNames (excluding the NULL
+            terminator).
+
+        left - Left edge position of the speedbar gadget.
+
+        top - Top edge position of the speedbar gadget.
+
+        width - Width of the speedbar gadget.
+
+        height - Height of the speedbar gadget.
+
+        tagList - Additional tag items for the Speedbar gadget. Can be NULL.
+            Common tags:
+            SPEEDBAR_Orientation (WORD) - SBORIENT_HORIZ or SBORIENT_VERT
+            SPEEDBAR_Background (WORD) - Background color
+            SPEEDBAR_Window (struct Window *) - Window for help text display
+            GA_ID (UWORD) - Gadget ID
+            GA_UserData (APTR) - User data pointer
+
+    RESULT
+        gadget - Pointer to a Speedbar gadget Object, or NULL if the speedbar
+            could not be created. Use TBErr() to get the error code.
+
+    EXAMPLE
+        Object *speedbar;
+        TBImageList *list;
+        STRPTR imageNames[] = { "save", "open", "new", "copy", NULL };
+        UWORD buttonIDs[] = { 1, 2, 3, 4 };
+        STRPTR helpTexts[] = { "Save document", "Open file", "New document",
+                               "Copy selection", NULL };
+        struct TagItem tags[3];
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            /* Register images */
+            AddTBImageToList(list, "save");
+            AddTBImageToList(list, "open");
+            AddTBImageToList(list, "new");
+            AddTBImageToList(list, "copy");
+
+            tags[0].ti_Tag = SPEEDBAR_Orientation;
+            tags[0].ti_Data = SBORIENT_HORIZ;
+            tags[1].ti_Tag = TAG_DONE;
+
+            /* Create complete speedbar in one call */
+            speedbar = NewSpeedBarFromTBImageList(list, TBA_Size24,
+                                                   imageNames, buttonIDs,
+                                                   helpTexts, 10, 10, 200, 30,
+                                                   tags);
+            if (speedbar)
+            {
+                /* Add to window */
+            }
+            DisposeTBImageList(list);
+        }
+
+    NOTES
+        The images are loaded lazily when this function is called. If an image
+        cannot be loaded, that button will be skipped and the function will
+        continue with the remaining images.
+
+        The Speedbar gadget is independent of the TBImageList once created.
+        You can dispose the list and the speedbar will continue to function (it
+        has its own copies of the images).
+
+        The button nodes are managed internally by the Speedbar gadget. You
+        do not need to free them separately.
+
+        If buttonIDs is NULL, buttons will be assigned sequential IDs starting
+        from 1. The button ID is stored in node->sbn_Node.ln_Pri.
+
+    SEE ALSO
+        speedbar_gc.doc, NewSpeedButtonNodeFromTBImage(), NewTBImageList()
+
+tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
+
+    NAME
+        NewGadtoolsButtonFromTBImage -- Create a new Gadtools button gadget for this image.
+
+    SYNOPSIS
+        gadget = NewGadtoolsButtonFromTBImage(image, size, previous, gadgetID,
+                                                left, top, width, height, vi, tagList);
+        D0                            A0     D0    A1        D0        D2   D3  D4    D5     A2  A3
+
+        struct Gadget *NewGadtoolsButtonFromTBImage(TBImage *image,
+                                                     ULONG size,
+                                                     struct Gadget *previous,
+                                                     UWORD gadgetID, WORD left,
+                                                     WORD top, WORD width, WORD height,
+                                                     APTR vi, struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a Gadtools BUTTON_KIND gadget using the normal
+        and selected states of the TBImage for the specified size. The gadget
+        is linked to the previous gadget and is ready to be added to a window's
+        gadget list.
+
+        All states are automatically available from the TBImage object, so
+        the function uses the normal state for unselected display and the
+        selected state for selected display.
+
+    INPUTS
+        image - Pointer to a TBImage structure returned by NewTBImage().
+
+        size - Image size to use for the button. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        previous - Pointer to the previous gadget in the list, or NULL if
+            this is the first gadget. This gadget will be linked after the
+            previous one.
+
+        gadgetID - Gadget ID for identifying the button in IDCMP messages.
+
+        left - Left edge position of the gadget.
+
+        top - Top edge position of the gadget.
+
+        width - Width of the gadget. Should match the image size (24, 16, 32, etc.).
+
+        height - Height of the gadget. Should match the image size (24, 16, 32, etc.).
+
+        vi - VisualInfo pointer obtained from GetVisualInfoA(). This is
+            required for Gadtools gadgets.
+
+        tagList - Additional tag items to pass to CreateGadgetA(). Can be
+            NULL. Common tags:
+            GA_Disabled (BOOL) - Disable the gadget
+            GA_Immediate (BOOL) - Hear IDCMP_GADGETDOWN events
+
+    RESULT
+        gadget - Pointer to a Gadget structure, or NULL if the gadget could
+            not be created.
+
+    EXAMPLE
+        struct Gadget *buttonGadget;
+        TBImage *image;
+        APTR vi;
+        struct Gadget *glist;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            vi = GetVisualInfoA(screen, NULL);
+            if (vi)
+            {
+                glist = NULL;
+                CreateContext(&glist);
+                buttonGadget = NewGadtoolsButtonFromTBImage(image, TBA_Size24,
+                                                             glist, 1,
+                                                             10, 10, 24, 24,
+                                                             vi, NULL);
+                if (buttonGadget)
+                {
+                    /* Add to window */
+                    window->FirstGadget = glist;
+                }
+                FreeVisualInfo(vi);
+            }
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        The gadget uses the normal state image for unselected display and
+        the selected state image for selected display. If the selected state
+        is not available, the normal state is used for both.
+
+        The gadget is independent of the TBImage object once created. You
+        can dispose the TBImage object and the gadget will continue to
+        function (it has its own copies of the images).
+
+        If the requested size is not available, the library will automatically
+        scale from the nearest available size.
+
+    SEE ALSO
+        gadtools.library/CreateGadgetA(), gadtools.library/FreeGadgets()
+
+tb.lib/GetTBImageName                                 tb.lib/GetTBImageName
+
+    NAME
+        GetTBImageName -- Get the image name of the TBImage object.
+
+    SYNOPSIS
+        name = GetTBImageName(image);
+        D0                  A0
+
+        STRPTR GetTBImageName(TBImage *image);
+
+    FUNCTION
+        This function returns the image name (identifier) of the TBImage
+        object. This is the same name that was passed to NewTBImage().
+
+    INPUTS
+        image - Pointer to a TBImage structure returned by NewTBImage().
+
+    RESULT
+        name - Returns a pointer to the image name string. This pointer
+            remains valid for the lifetime of the TBImage object.
+
+    EXAMPLE
+        STRPTR imageName;
+        TBImage *image;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            imageName = GetTBImageName(image);
+            Printf("Image name: %s\n", imageName);
+            /* Would print: Image name: save */
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        The returned pointer is only valid while the TBImage object exists.
+        Do not free or modify the string.
+
+    SEE ALSO
+        NewTBImage()
+
+tb.lib/NewTBImageList                               tb.lib/NewTBImageList
+
+    NAME
+        NewTBImageList -- Create a new TBImageList object.
+
+    SYNOPSIS
+        list = NewTBImageList(screen, precision, tagList);
+        D0                        A1      D0        A2
+
+        TBImageList *NewTBImageList(struct Screen *screen,
+                                     ULONG precision,
+                                     struct TagItem *tagList);
+
+    FUNCTION
+        This function creates a new TBImageList object that can hold
+        multiple TBImage objects. This is useful for managing a set of toolbar
+        images that will be used together.
+
+        The list uses the same screen, precision, and size mask settings for all
+        TBImage objects added to it.
+
+        TBImage objects are created lazily - they are only instantiated when
+        first accessed via GetTBImageFromList() or when creating derived objects
+        like speedbars. This allows efficient memory usage when not all images
+        in the list are needed.
+
+    INPUTS
+        screen - Pointer to the screen to use for all images in the list.
+            Can be NULL, in which case the public screen will be locked and
+            used. If NULL is passed, the library will call LockPubScreen(NULL)
+            internally.
+
+        precision - Color allocation precision. See PRECISION_* defines in
+            <graphics/view.h>. Common values:
+            PRECISION_ICON - Fast, good quality (default)
+            PRECISION_IMAGE - Better quality, slower
+            PRECISION_EXACT - Best quality, slowest
+
+        tagList - Tag items for configuration. Can be NULL. Supported tags:
+            TBA_SizeMask (ULONG) - Bit mask specifying which sizes to load
+                for all images in the list. Multiple sizes can be specified
+                by OR'ing the flags:
+                TBA_Size24 - Load 24x24 pixel images
+                TBA_Size16 - Load 16x16 pixel images
+                TBA_Size32 - Load 32x32 pixel images (future expansion)
+                TBA_Size256 - Load 256x256 pixel images (future expansion)
+                If not specified, defaults to (TBA_Size24 | TBA_Size16).
+
+            TBA_ImageNames (STRPTR *) - NULL-terminated array of image name
+                strings to pre-register with the list. These images will be
+                available for lazy loading but will not be instantiated until
+                first accessed. This is useful when you know all the images you
+                will need upfront. Example:
+                    STRPTR names[] = { "save", "open", "new", NULL };
+                    tags[0].ti_Tag = TBA_ImageNames;
+                    tags[0].ti_Data = (ULONG)names;
+                If not specified, the list starts empty and images must be
+                added individually via AddTBImageToList().
+
+            If a requested size is not available, the library will automatically
+            scale from the nearest available size for all images in the list.
+
+    RESULT
+        list - Pointer to an opaque TBImageList object, or NULL if
+            the list could not be created.
+
+            The TBImageList structure is opaque - you must not access its
+            fields directly. Use the provided tb.lib functions to
+            interact with TBImageList objects.
+
+    EXAMPLE
+        TBImageList *list;
+        struct TagItem tags[3];
+        STRPTR imageNames[] = { "save", "open", "new", "copy", NULL };
+
+        /* Create list with initial image names - images loaded lazily */
+        tags[0].ti_Tag = TBA_SizeMask;
+        tags[0].ti_Data = TBA_Size24 | TBA_Size16;
+        tags[1].ti_Tag = TBA_ImageNames;
+        tags[1].ti_Data = (ULONG)imageNames;
+        tags[2].ti_Tag = TAG_DONE;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, tags);
+        if (list)
+        {
+            /* Images are registered but not loaded yet */
+            /* They will be loaded on first access via GetTBImageFromList() */
+            DisposeTBImageList(list);  /* Also unlocks public screen if needed */
+        }
+
+    NOTES
+        If a screen pointer is provided, it must remain valid for the lifetime
+        of the list and all TBImage objects added to it. If NULL was passed,
+        the library manages the screen lock internally and will unlock it when
+        the list is disposed.
+
+        The size mask setting is applied to all TBImage objects added to
+        the list. Auto-scaling is automatic for all images.
+
+        Images registered via TBA_ImageNames or AddTBImageToList() are not
+        loaded immediately. They are created lazily when first accessed via
+        GetTBImageFromList() or when creating derived objects like speedbars.
+
+    SEE ALSO
+        DisposeTBImageList(), AddTBImageToList(), GetTBImageFromList()
+
+tb.lib/DisposeTBImageList                           tb.lib/DisposeTBImageList
+
+    NAME
+        DisposeTBImageList -- Dispose a TBImageList and all its images.
+
+    SYNOPSIS
+        DisposeTBImageList(list);
+        A0
+
+        VOID DisposeTBImageList(TBImageList *);
+
+    FUNCTION
+        This function disposes of a TBImageList object and all TBImage objects
+        that were created from it. All associated resources are released.
+
+        If the list was created with a NULL screen pointer, this function
+        will also unlock the public screen that was locked internally.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object returned by
+            NewTBImageList(). It is safe to pass NULL.
+
+    EXAMPLE
+        TBImageList *list;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            /* Add images and use list */
+            DisposeTBImageList(list);  /* Also unlocks public screen if needed */
+        }
+
+    NOTES
+        You must use this function to dispose of TBImageList objects. Do not
+        attempt to free the structure directly. The TBImageList structure is
+        opaque and its internal layout may change between library versions.
+
+        All TBImage objects that were instantiated from the list are
+        automatically disposed when the list is disposed.
+
+    SEE ALSO
+        NewTBImageList()
+
+tb.lib/AddTBImageToList                           tb.lib/AddTBImageToList
+
+    NAME
+        AddTBImageToList -- Add a TBImage to the list.
+
+    SYNOPSIS
+        success = AddTBImageToList(list, imageName);
+        D0                            A0    A1
+
+        BOOL AddTBImageToList(TBImageList *list, STRPTR imageName);
+
+    FUNCTION
+        This function registers an image name with the list. The image is
+        not loaded immediately - it will be created lazily when first
+        accessed via GetTBImageFromList() or when creating derived objects
+        like speedbars. The image will be created using the screen, precision,
+        size mask, and auto-scale settings from the list.
+
+        This function is rarely needed if you use TBA_ImageNames when creating
+        the list, but can be useful for dynamically adding images later.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object returned by
+            NewTBImageList().
+
+        imageName - Name of the image as per AISS documentation (e.g., "add",
+            "copy", "save", "align_bottom", "font_bold"). This should not
+            include any prefix or suffix. See the AISSClassic documentation
+            for the complete list of available image names.
+
+    RESULT
+        success - Returns TRUE if the image name was successfully registered
+            with the list, FALSE otherwise. Note that the image is not loaded
+            at this time - it will be loaded lazily on first access.
+
+    EXAMPLE
+        TBImageList *list;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            AddTBImageToList(list, "save");
+            AddTBImageToList(list, "open");
+            AddTBImageToList(list, "new");
+            /* Images are registered but not loaded yet */
+            /* They will be loaded on first access */
+            DisposeTBImageList(list);
+        }
+
+    NOTES
+        The image name is registered but the image is not loaded immediately.
+        The image will be created and loaded when first accessed via
+        GetTBImageFromList() or when creating derived objects.
+
+        The imageName must match one of the identifiers from the AISSClassic
+        documentation. Basic validation of the name format may be performed
+        at registration time, but full validation occurs during lazy loading.
+
+        When the image is first accessed (lazy loading), the library validates
+        the TBIMAGES: assign and attempts to load the image file. If loading
+        fails, GetTBImageFromList() will return NULL and you can check TBErr()
+        for the error code. Common errors include:
+        - TBERR_ASSIGNNOTFOUND - TBIMAGES: assign not found or not set
+        - TBERR_DIRECTORYEMPTY - TBIMAGES: directory exists but is empty
+        - TBERR_DIRECTORYINVALID - TBIMAGES: directory is invalid or unreadable
+        - TBERR_FILENOTFOUND - Image file for this name doesn't exist
+        - TBERR_INVALIDIMAGE - Image file is corrupted or invalid format
+        - TBERR_INVALIDNAME - Image name doesn't match AISS naming conventions
+
+    SEE ALSO
+        GetTBImageFromList(), NewTBImageList()
+
+tb.lib/GetTBImageFromList                         tb.lib/GetTBImageFromList
+
+    NAME
+        GetTBImageFromList -- Get a TBImage from the list by name.
+
+    SYNOPSIS
+        image = GetTBImageFromList(list, imageName);
+        D0                        A0    A1
+
+        TBImage *GetTBImageFromList(TBImageList *list,
+                                            STRPTR imageName);
+
+    FUNCTION
+        This function retrieves a TBImage object from the list by its
+        image name. If the image has not been loaded yet, it will be
+        created and loaded lazily at this time. The returned pointer is
+        valid for the lifetime of the list.
+
+        The TBImage object automatically loads all available states (normal,
+        ghosted, hovered, selected) for all sizes specified in the list's
+        size mask when first created.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object returned by
+            NewTBImageList().
+
+        imageName - Name of the image to retrieve (e.g., "add", "copy", "save").
+
+    RESULT
+        image - Pointer to a TBImage structure, or NULL if the image is not
+            found in the list or could not be loaded. Use TBErr() to get the
+            error code if NULL is returned.
+
+    EXAMPLE
+        TBImage *saveImage;
+        TBImageList *list;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            AddTBImageToList(list, "save");
+            /* Image is registered but not loaded yet */
+            saveImage = GetTBImageFromList(list, "save");
+            /* Image is now loaded lazily - all states and sizes available */
+            if (saveImage)
+            {
+                /* Use saveImage - it has all states and sizes loaded */
+            }
+            else
+            {
+                Printf("Failed to load image: %ld\n", TBErr());
+            }
+            DisposeTBImageList(list);
+        }
+
+    NOTES
+        The returned TBImage pointer is only valid while the list
+        exists. Do not dispose the TBImage directly - it will be disposed
+        when the list is disposed.
+
+        If the image was not previously registered (via TBA_ImageNames or
+        AddTBImageToList()), this function will return NULL with TBERR_INVALIDNAME.
+
+        When loading the image (lazy loading), the library validates:
+        - TBIMAGES: assign exists and is valid
+        - Directory contains image files
+        - Image file exists and is valid format
+        If any validation fails, NULL is returned and TBErr() contains the
+        specific error code (TBERR_ASSIGNNOTFOUND, TBERR_DIRECTORYEMPTY,
+        TBERR_DIRECTORYINVALID, TBERR_FILENOTFOUND, or TBERR_INVALIDIMAGE).
+
+    SEE ALSO
+        AddTBImageToList(), NewTBImageList()
+
+tb.lib/GetAllBitMapsFromTBImageList     tb.lib/GetAllBitMapsFromTBImageList
+
+    NAME
+        GetAllBitMapsFromTBImageList -- Get all BitMaps from the list for a specific state and size.
+
+    SYNOPSIS
+        count = GetAllBitMapsFromTBImageList(list, size, state, bitmaps, maxCount);
+        D0                              A0    D0    D1     A1        D0
+
+        ULONG GetAllBitMapsFromTBImageList(TBImageList *list,
+                                           ULONG size, ULONG state,
+                                           struct BitMap **bitmaps,
+                                           ULONG maxCount);
+
+    FUNCTION
+        This function retrieves BitMap structures for all images in the
+        list for the specified state and size. This is useful for batch
+        operations on multiple images.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object returned by
+            NewTBImageList().
+
+        size - Image size. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        state - Image state. Must be one of:
+            TB_STATE_NORMAL
+            TB_STATE_GHOSTED
+            TB_STATE_HOVERED
+            TB_STATE_SELECTED
+
+        bitmaps - Pointer to an array of BitMap pointers. The array must be
+            large enough to hold pointers for all images in the list.
+
+        maxCount - Maximum number of bitmaps to retrieve. Should be the size
+            of the bitmaps array.
+
+    RESULT
+        count - Returns the number of BitMap pointers filled in the array.
+            This will be the number of images in the list, or maxCount,
+            whichever is smaller.
+
+    EXAMPLE
+        struct BitMap *bitmaps[10];
+        ULONG count;
+        TBImageList *list;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            AddTBImageToList(list, "save");
+            AddTBImageToList(list, "open");
+            count = GetAllBitMapsFromTBImageList(list, TBA_Size24,
+                                                  TB_STATE_NORMAL,
+                                                  bitmaps, 10);
+            /* bitmaps[0] and bitmaps[1] now contain the BitMaps for
+             * save and open images in normal state at 24x24 size */
+            DisposeTBImageList(list);
+        }
+
+    NOTES
+        The returned BitMap pointers are only valid while the list
+        and its TBImage objects exist. Do not free the bitmaps directly.
+
+    SEE ALSO
+        GetAllBitmapImagesFromTBImageList(), GetTBImageFromList()
+
+tb.lib/GetAllBitmapImagesFromTBImageList tb.lib/GetAllBitmapImagesFromTBImageList
+
+    NAME
+        GetAllBitmapImagesFromTBImageList -- Get all BitmapImage objects from the list for a specific state and size.
+
+    SYNOPSIS
+        count = GetAllBitmapImagesFromTBImageList(list, size, state, images, maxCount);
+        D0                                    A0    D0    D1     A1        D0
+
+        ULONG GetAllBitmapImagesFromTBImageList(TBImageList *list,
+                                                 ULONG size, ULONG state,
+                                                 Object **images,
+                                                 ULONG maxCount);
+
+    FUNCTION
+        This function retrieves BitmapImage BOOPSI objects for all images
+        in the list for the specified state and size. This is useful for batch
+        operations on multiple images.
+
+    INPUTS
+        list - Pointer to an opaque TBImageList object returned by
+            NewTBImageList().
+
+        size - Image size. Must be one of:
+            TBA_Size24 (24x24 pixels)
+            TBA_Size16 (16x16 pixels)
+            TBA_Size32 (32x32 pixels, if available or auto-scaled)
+            TBA_Size256 (256x256 pixels, if available or auto-scaled)
+
+        state - Image state. Must be one of:
+            TB_STATE_NORMAL
+            TB_STATE_GHOSTED
+            TB_STATE_HOVERED
+            TB_STATE_SELECTED
+
+        images - Pointer to an array of Object pointers. The array must be
+            large enough to hold pointers for all images in the list.
+
+        maxCount - Maximum number of objects to retrieve. Should be the size
+            of the images array.
+
+    RESULT
+        count - Returns the number of Object pointers filled in the array.
+            This will be the number of images in the list, or maxCount,
+            whichever is smaller.
+
+    EXAMPLE
+        Object *images[10];
+        ULONG count;
+        TBImageList *list;
+
+        list = NewTBImageList(NULL, PRECISION_ICON, NULL);
+        if (list)
+        {
+            AddTBImageToList(list, "save");
+            AddTBImageToList(list, "open");
+            count = GetAllBitmapImagesFromTBImageList(list, TBA_Size24,
+                                                      TB_STATE_NORMAL,
+                                                      images, 10);
+            /* images[0] and images[1] now contain the BitmapImage objects
+             * for save and open images in normal state at 24x24 size */
+            DisposeTBImageList(list);
+        }
+
+    NOTES
+        The returned Object pointers are only valid while the list
+        and its TBImage objects exist. Do not dispose the objects directly.
+
+    SEE ALSO
+        GetAllBitMapsFromTBImageList(), GetTBImageFromList()
+
+tb.lib/FreeBitMapFromTBImage                     tb.lib/FreeBitMapFromTBImage
+
+    NAME
+        FreeBitMapFromTBImage -- Free a BitMap created by NewBitMapFromTBImage().
+
+    SYNOPSIS
+        FreeBitMapFromTBImage(bitmap);
+        A0
+
+        VOID FreeBitMapFromTBImage(struct BitMap *);
+
+    FUNCTION
+        This function frees a BitMap structure that was created by
+        NewBitMapFromTBImage() with the copy parameter set to TRUE. It
+        properly releases all bitplanes and associated memory.
+
+    INPUTS
+        bitmap - Pointer to a BitMap structure returned by NewBitMapFromTBImage()
+            with copy=TRUE. It is safe to pass NULL.
+
+    EXAMPLE
+        struct BitMap *bitmap;
+        TBImage *image;
+
+        image = NewTBImage("save", screen, PRECISION_ICON, NULL);
+        if (image)
+        {
+            bitmap = NewBitMapFromTBImage(image, TBA_Size24,
+                                          TB_STATE_NORMAL, TRUE);
+            if (bitmap)
+            {
+                /* Use bitmap */
+                FreeBitMapFromTBImage(bitmap);
+            }
+            DisposeTBImage(image);
+        }
+
+    NOTES
+        You must use this function to free bitmaps created by
+        NewBitMapFromTBImage() with copy=TRUE. Do not use
+        graphics.library/FreeBitMap() directly as the bitmap structure
+        may have been allocated differently.
+
+        Do not use this function on bitmaps obtained with copy=FALSE, as
+        those are owned by the TBImage object and will be freed when the
+        TBImage is disposed.
+
+    SEE ALSO
+        NewBitMapFromTBImage(), graphics.library/FreeBitMap()
+
+tb.lib/TBImagesExists                                   tb.lib/TBImagesExists
+
+    NAME
+        TBImagesExists -- Check if TBIMAGES: assign exists and is valid.
+
+    SYNOPSIS
+        result = TBImagesExists();
+        D0
+
+        LONG TBImagesExists(VOID);
+
+    FUNCTION
+        This function checks whether the TBIMAGES: assign exists and
+        points to a valid directory. It is intended for client code that
+        wants to verify the environment before building UI or loading
+        images (e.g. to show a requester or disable toolbar features).
+
+        The library uses pr_WindowPtr = (struct Window *)-1 during the
+        Lock so that no "insert volume" requester is shown if the assign
+        is missing.
+
+    INPUTS
+        None.
+
+    RESULT
+        result - TBERR_NOERROR if TBIMAGES: exists and is a valid directory,
+            or an error code: TBERR_ASSIGNNOTFOUND, TBERR_NOMEM,
+            TBERR_DIRECTORYINVALID. Use TBErr() to retrieve the same code
+            after a failure.
+
+    EXAMPLE
+        if (TBImagesExists() != TBERR_NOERROR)
+        {
+            ShowRequester("TBIMAGES: not set. Please install AISS images.");
+            return;
+        }
+        /* Proceed with NewTBImageList(), etc. */
+
+    NOTES
+        This is a convenience check. You can instead create a list or
+        image and check for NULL and TBErr() on first use; TBImagesExists
+        allows failing fast before allocating UI.
+
+    SEE ALSO
+        TBErr(), NewTBImageList()
+
+tb.lib/TBErr                                             tb.lib/TBErr
+
+    NAME
+        TBErr -- Get the error code from the last tb library function call.
+
+    SYNOPSIS
+        error = TBErr();
+        D0
+
+        LONG TBErr(VOID);
+
+    FUNCTION
+        This function returns the error code from the last tb library
+        function that failed. It is similar to IoErr() but specific to
+        tb library errors.
+
+        Error codes are negative values following the Amiga error code
+        convention. Common error codes:
+            TBERR_NOERROR (0) - No error
+            TBERR_NOMEM - Out of memory
+            TBERR_ASSIGNNOTFOUND - TBIMAGES: assign not found or not set
+            TBERR_DIRECTORYEMPTY - TBIMAGES: directory exists but is empty
+            TBERR_DIRECTORYINVALID - TBIMAGES: directory is invalid or unreadable
+            TBERR_FILENOTFOUND - Image file not found for the requested image name
+            TBERR_INVALIDIMAGE - Invalid or corrupted image file (cannot be loaded)
+            TBERR_INVALIDSCREEN - Invalid screen pointer
+            TBERR_INVALIDNAME - Invalid image name (does not match AISS naming)
+
+    INPUTS
+        Nothing.
+
+    RESULT
+        error - Error code from the last failed function call, or 0 if
+            no error occurred or if the last call succeeded.
+
+    EXAMPLE
+        TBImage *image;
+
+        image = NewTBImage("save", NULL, PRECISION_ICON, NULL);
+        if (!image)
+        {
+            LONG error = TBErr();
+            if (error == TBERR_ASSIGNNOTFOUND)
+            {
+                Printf("TBIMAGES: assign not found. Please install AISS images.\n");
+            }
+            else if (error == TBERR_DIRECTORYEMPTY)
+            {
+                Printf("TBIMAGES: directory is empty. AISS images not installed.\n");
+            }
+            else if (error == TBERR_DIRECTORYINVALID)
+            {
+                Printf("TBIMAGES: directory is invalid or unreadable.\n");
+            }
+            else if (error == TBERR_FILENOTFOUND)
+            {
+                Printf("Image file not found for requested image name.\n");
+            }
+            else if (error == TBERR_INVALIDIMAGE)
+            {
+                Printf("Image file is corrupted or invalid format.\n");
+            }
+            else if (error == TBERR_NOMEM)
+            {
+                Printf("Out of memory\n");
+            }
+        }
+
+    NOTES
+        The error code is reset to TBERR_NOERROR when a function succeeds.
+        Only the most recent error is stored.
+
+        This function should be called immediately after a function that
+        returns NULL or FALSE to get the relevant error code.
+
+    SEE ALSO
+        dos.library/IoErr()

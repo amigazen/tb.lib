@@ -1,0 +1,59 @@
+# SMakefile for tb_test - Test harness for tb.lib
+# SAS/C 6.58+ compatible
+
+# Program name
+PROGRAM = tb_test
+
+# Source files
+SRCS = tb_test.c
+
+# Object files
+OBJS = tb_test.o
+
+# Compiler and linker
+CC = sc
+LINK = slink
+
+# Compiler options (C89/ANSI C compliant)
+SCOPTIONS = PARAMETERS=REGISTER UNSIGNEDCHARS CODE=NEAR DATA=NEAR \
+            NOSTACKCHECK NOCONSTLIBBASE NOMULTIPLEINCLUDES STRINGMERGE \
+            MEMORYSIZE=HUGE NOERRORREXX OPTIMIZE \
+            IDIR=include: IDIR=/include
+
+# Linker flags
+LDFLAGS = STRIPDEBUG NODEBUG LIB sc:lib/sc.lib lib:small.lib BATCH
+
+# Library path
+LIBRARY = /tb.lib
+
+# Default target
+all: $(PROGRAM)
+
+# Create the test executable
+$(PROGRAM): $(OBJS) $(LIBRARY)
+	$(LINK) FROM sc:lib/c.o $(OBJS) TO $(PROGRAM) $(LDFLAGS) LIB $(LIBRARY)
+
+# Compile the source files
+.c.o:
+	$(CC) $(SCOPTIONS) $*.c OBJNAME=$*.o
+
+# Specific dependencies
+tb_test.o: tb_test.c /include/libraries/tb.h
+
+# Clean target
+clean:
+	-delete $(OBJS) $(PROGRAM) QUIET
+
+# Help target
+help:
+	@echo "tb_test Build System"
+	@echo "===================="
+	@echo ""
+	@echo "Targets:"
+	@echo "  all      - Build the test harness"
+	@echo "  clean    - Remove build artifacts"
+	@echo "  help     - Show this help message"
+	@echo ""
+	@echo "Usage:"
+	@echo "  smake all      - Build tb_test"
+	@echo "  smake clean    - Clean build files"
