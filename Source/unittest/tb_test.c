@@ -6,9 +6,9 @@
 /*
 ** tb_test.c - Test harness for tb.lib
 **
-** This program tests the tb.lib static library functionality
-** with a GUI of speedbar rows (8 buttons per row) for every image in TBIMAGES:.
-** Uses BOOPSI speedbar_gc gadgets.
+** Exercises the full tb.lib API: speedbar rows (one button per image),
+** one Gadtools button (NewGadtoolsButtonFromTBImage), and one raw BitMap
+** (NewBitMapFromTBImage) drawn on refresh.
 */
 
 #include <stdio.h>
@@ -18,7 +18,9 @@
 #include <proto/graphics.h>
 #include <proto/exec.h>
 #include <proto/utility.h>
+#include <graphics/gfx.h>
 #include <graphics/view.h>
+#include <intuition/intuition.h>
 #include <intuition/gadgetclass.h>
 #include <intuition/classusr.h>
 #include <exec/lists.h>
@@ -28,6 +30,8 @@
 #include <proto/speedbar.h>
 #include <proto/requester.h>
 #include <proto/alib.h>
+#include <proto/gadtools.h>
+#include <libraries/gadtools.h>
 
 #include <libraries/tb.h>
 
@@ -40,6 +44,8 @@ Class *RequesterClass = NULL;
 
 #define BUTTONS_PER_ROW 12
 #define MAX_SPEEDBAR_ROWS 32
+#define GADGET_ID_GADTOOLS_BUTTON  50
+#define GADGET_ID_RAW_BITMAP_AREA  51  /* not a gadget; used for doc */
 
 /* Image name list node for scanning directory */
 struct ImageNameNode
@@ -48,7 +54,7 @@ struct ImageNameNode
     STRPTR inn_Name;
 };
 
-/* Main window data - rows of speedbars (8 buttons per row) */
+/* Main window data - rows of speedbars, plus Gadtools button and raw BitMap row */
 struct MainWindow
 {
     struct Window *mw_Window;
@@ -60,6 +66,12 @@ struct MainWindow
     struct Screen *mw_Screen;
     ULONG mw_ImageCount;
     UWORD mw_NextButtonID;
+    /* Gadtools button (one image) - exercises NewGadtoolsButtonFromTBImage */
+    APTR mw_VisualInfo;
+    struct Gadget *mw_GadtoolsList;   /* head of gadtools context */
+    /* Raw BitMap - exercises NewBitMapFromTBImage; not owned, do not free */
+    struct BitMap *mw_RawBitmap;
+    WORD mw_OtherControlsTop;        /* Y position for gadtools + raw bitmap row */
 };
 
 /* Forward declarations */
@@ -422,8 +434,11 @@ struct MainWindow *OpenMainWindow(VOID)
     struct Screen *screen;
     struct Node *node;
     struct ImageNameNode *inn;
+    struct ImageNameNode *firstInn;
     struct TagItem tags[10];
     ULONG tagCount;
+    TBImage *firstImage;
+    struct Gadget *gadtoolsButton;
     
     mw = (struct MainWindow *)AllocMem(sizeof(struct MainWindow), MEMF_CLEAR);
     if (!mw)
@@ -434,6 +449,10 @@ struct MainWindow *OpenMainWindow(VOID)
     mw->mw_NextButtonID = 100;
     mw->mw_SpeedbarRowCount = 0;
     mw->mw_TBImageList = NULL;
+    mw->mw_VisualInfo = NULL;
+    mw->mw_GadtoolsList = NULL;
+    mw->mw_RawBitmap = NULL;
+    mw->mw_OtherControlsTop = 0;
     
     if (TBImagesExists() != TBERR_NOERROR)
     {
@@ -503,7 +522,7 @@ struct MainWindow *OpenMainWindow(VOID)
                                    WA_Height, 400,
                                    WA_IDCMP, IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_REFRESHWINDOW,
                                    WA_Flags, WFLG_SIZEGADGET | WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_CLOSEGADGET | WFLG_ACTIVATE | WFLG_SMART_REFRESH,
-                                   WA_Title, (STRPTR)"tb.lib test - AISS Speedbar",
+                                   WA_Title, (STRPTR)"tb.lib test - AISS",
                                    WA_PubScreen, screen,
                                    WA_Activate, TRUE,
                                    WA_MinWidth, 300,
@@ -606,6 +625,38 @@ struct MainWindow *OpenMainWindow(VOID)
         }
     }
     
+    /* Row below speedbars: one Gadtools button (NewGadtoolsButtonFromTBImage) + raw BitMap (NewBitMapFromTBImage) */
+    mw->mw_OtherControlsTop = (WORD)(mw->mw_Window->BorderTop + 5 + (LONG)mw->mw_SpeedbarRowCount * 32);
+    {
+        firstInn = (struct ImageNameNode *)mw->mw_ImageNameList.lh_Head->ln_Succ;
+        if (firstInn && firstInn->inn_Name)
+        {
+            firstImage = GetTBImageFromList(mw->mw_TBImageList, firstInn->inn_Name);
+            if (firstImage)
+            {
+                mw->mw_VisualInfo = GetVisualInfo(mw->mw_Screen, TAG_DONE);
+                if (mw->mw_VisualInfo)
+                {
+                    CreateContext(&mw->mw_GadtoolsList);
+                    gadtoolsButton = NewGadtoolsButtonFromTBImage(firstImage, TBA_Size24,
+                                                                  mw->mw_GadtoolsList,
+                                                                  GADGET_ID_GADTOOLS_BUTTON,
+                                                                  (WORD)(mw->mw_Window->BorderLeft + 5),
+                                                                  mw->mw_OtherControlsTop,
+                                                                  24, 24,
+                                                                  mw->mw_VisualInfo, NULL);
+                    if (gadtoolsButton)
+                    {
+                        AddGList(mw->mw_Window, mw->mw_GadtoolsList, -1, -1, NULL);
+                        RefreshGList(mw->mw_GadtoolsList, mw->mw_Window, NULL, -1);
+                    }
+                }
+                mw->mw_RawBitmap = NewBitMapFromTBImage(firstImage, TBA_Size24,
+                                                        TB_STATE_NORMAL, FALSE);
+            }
+        }
+    }
+    
     UnlockPubScreen(NULL, screen);
     
     Printf("Main window opened with %lu images\n", mw->mw_ImageCount);
@@ -628,6 +679,12 @@ VOID CloseMainWindow(struct MainWindow *mw)
     if (mw->mw_Window)
     {
         ULONG rr;
+        if (mw->mw_GadtoolsList)
+        {
+            RemoveGList(mw->mw_Window, mw->mw_GadtoolsList, -1);
+            FreeGadgets(mw->mw_GadtoolsList);
+            mw->mw_GadtoolsList = NULL;
+        }
         for (rr = 0; rr < mw->mw_SpeedbarRowCount; rr++)
         {
             if (mw->mw_SpeedbarGadgets[rr])
@@ -638,6 +695,12 @@ VOID CloseMainWindow(struct MainWindow *mw)
         CloseWindow(mw->mw_Window);
         mw->mw_Window = NULL;
     }
+    if (mw->mw_VisualInfo)
+    {
+        FreeVisualInfo(mw->mw_VisualInfo);
+        mw->mw_VisualInfo = NULL;
+    }
+    mw->mw_RawBitmap = NULL;  /* owned by TBImage, do not free */
     
     /* Dispose each speedbar row and free its button nodes */
     {
@@ -691,6 +754,8 @@ BOOL HandleMainWindow(struct MainWindow *mw)
     BOOL done;
     ULONG class;
     ULONG rr;
+    struct Gadget *gadget;
+    UWORD gadgetID;
 
     done = FALSE;
 
@@ -709,23 +774,38 @@ BOOL HandleMainWindow(struct MainWindow *mw)
             else if (class == IDCMP_REFRESHWINDOW)
             {
                 BeginRefresh(mw->mw_Window);
+                if (mw->mw_RawBitmap)
+                {
+                    BltBitMap(mw->mw_RawBitmap, 0, 0,
+                              mw->mw_Window->RPort,
+                              mw->mw_Window->BorderLeft + 5 + 24 + 10,
+                              mw->mw_OtherControlsTop, 24, 24, 0xC0);
+                }
                 EndRefresh(mw->mw_Window, TRUE);
             }
             else if (class == IDCMP_GADGETUP)
             {
-                struct Gadget *gadget;
                 gadget = (struct Gadget *)msgCopy.IAddress;
                 if (gadget && mw->mw_Window)
                 {
-                    /* Speedbar row button: restore window title */
-                    for (rr = 0; rr < mw->mw_SpeedbarRowCount; rr++)
+                    gadgetID = gadget->GadgetID;
+                    if (gadgetID == GADGET_ID_GADTOOLS_BUTTON)
                     {
-                        if (mw->mw_SpeedbarGadgets[rr] && gadget == (struct Gadget *)mw->mw_SpeedbarGadgets[rr])
+                        SetWindowTitles(mw->mw_Window,
+                                        (STRPTR)"tb.lib test - Gadtools button pressed",
+                                        (STRPTR)NULL);
+                    }
+                    else
+                    {
+                        for (rr = 0; rr < mw->mw_SpeedbarRowCount; rr++)
                         {
-                            SetWindowTitles(mw->mw_Window,
-                                            (STRPTR)"tb.lib test - AISS Speedbar",
-                                            (STRPTR)NULL);
-                            break;
+                            if (mw->mw_SpeedbarGadgets[rr] && gadget == (struct Gadget *)mw->mw_SpeedbarGadgets[rr])
+                            {
+                                SetWindowTitles(mw->mw_Window,
+                                                (STRPTR)"tb.lib test - AISS",
+                                                (STRPTR)NULL);
+                                break;
+                            }
                         }
                     }
                 }

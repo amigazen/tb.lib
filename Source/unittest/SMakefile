@@ -1,14 +1,6 @@
-# SMakefile for tb_test - Test harness for tb.lib
+# SMakefile for tb.lib unittest programs
 # SAS/C 6.58+ compatible
-
-# Program name
-PROGRAM = tb_test
-
-# Source files
-SRCS = tb_test.c
-
-# Object files
-OBJS = tb_test.o
+# all: tb_test and tb_toolbar_test
 
 # Compiler and linker
 CC = sc
@@ -26,34 +18,39 @@ LDFLAGS = STRIPDEBUG NODEBUG LIB sc:lib/sc.lib lib:small.lib BATCH
 # Library path
 LIBRARY = /tb.lib
 
-# Default target
-all: $(PROGRAM)
+# Default target: build both test programs
+all: tb_test tb_toolbar_test
 
-# Create the test executable
-$(PROGRAM): $(OBJS) $(LIBRARY)
-	$(LINK) FROM sc:lib/c.o $(OBJS) TO $(PROGRAM) $(LDFLAGS) LIB $(LIBRARY)
+# tb_test - full GUI (speedbar rows, gadtools button, raw bitmap)
+tb_test: tb_test.o $(LIBRARY)
+	$(LINK) FROM sc:lib/c.o tb_test.o TO tb_test $(LDFLAGS) LIB $(LIBRARY)
 
-# Compile the source files
-.c.o:
-	$(CC) $(SCOPTIONS) $*.c OBJNAME=$*.o
-
-# Specific dependencies
 tb_test.o: tb_test.c /include/libraries/tb.h
+	$(CC) $(SCOPTIONS) tb_test.c OBJNAME=tb_test.o
+
+# tb_toolbar_test - CreateToolbarFromTBImageList test; CLI AISS names
+tb_toolbar_test: tb_toolbar_test.o $(LIBRARY)
+	$(LINK) FROM sc:lib/c.o tb_toolbar_test.o TO tb_toolbar_test $(LDFLAGS) LIB $(LIBRARY)
+
+tb_toolbar_test.o: tb_toolbar_test.c /include/libraries/tb.h
+	$(CC) $(SCOPTIONS) tb_toolbar_test.c OBJNAME=tb_toolbar_test.o
 
 # Clean target
 clean:
-	-delete $(OBJS) $(PROGRAM) QUIET
+	-delete tb_test.o tb_toolbar_test.o tb_test tb_toolbar_test QUIET
 
 # Help target
 help:
-	@echo "tb_test Build System"
-	@echo "===================="
+	@echo "tb.lib unittest Build System"
+	@echo "============================="
 	@echo ""
 	@echo "Targets:"
-	@echo "  all      - Build the test harness"
-	@echo "  clean    - Remove build artifacts"
-	@echo "  help     - Show this help message"
+	@echo "  all             - Build tb_test and tb_toolbar_test"
+	@echo "  tb_test         - Build main test harness (speedbar rows, etc.)"
+	@echo "  tb_toolbar_test - Build toolbar test (CLI AISS names)"
+	@echo "  clean           - Remove build artifacts"
+	@echo "  help            - Show this help message"
 	@echo ""
 	@echo "Usage:"
-	@echo "  smake all      - Build tb_test"
-	@echo "  smake clean    - Clean build files"
+	@echo "  smake all             - Build both"
+	@echo "  tb_toolbar_test save open quit  - Run toolbar test with AISS icons"

@@ -119,3 +119,85 @@ struct Gadget *NewGadtoolsButtonFromTBImage(TBImage *image, ULONG size,
     
     return gadget;
 }
+
+/*
+** CreateToolbarFromTBImageList - Create a horizontal row of Gadtools image buttons
+** from AISS image names. Does not use speedbar.gadget; returns a linked gadget list
+** suitable for WA_Gadgets or AddGList. If *pContext is NULL, CreateContext() is called
+** first. Caller frees with FreeGadgets(head). Images must already be in the list.
+*/
+struct Gadget *CreateToolbarFromTBImageList(TBImageList *list,
+                                                STRPTR *imageNames,
+                                                ULONG count,
+                                                struct Gadget **pContext,
+                                                APTR vi,
+                                                UWORD firstGadgetID,
+                                                WORD left,
+                                                WORD top,
+                                                ULONG size,
+                                                LONG spacing,
+                                                struct TagItem *tagList)
+{
+    struct Gadget *previous;
+    struct Gadget *gadget;
+    TBImage *image;
+    ULONG pixelSize;
+    ULONG i;
+    WORD x;
+
+    TBSetError(TBERR_NOERROR);
+
+    if (!pContext || !list || !imageNames || !vi)
+    {
+        TBSetError(TBERR_INVALIDNAME);
+        return NULL;
+    }
+
+    if (!GadToolsBase)
+    {
+        TBSetError(TBERR_INVALIDIMAGE);
+        return NULL;
+    }
+
+    pixelSize = TBGetSizeValue(size);
+    if (pixelSize == 0)
+    {
+        TBSetError(TBERR_INVALIDNAME);
+        return NULL;
+    }
+
+    /* Create gadtools context if caller did not provide one */
+    if (*pContext == NULL)
+    {
+        *pContext = CreateContext(pContext);
+        if (*pContext == NULL)
+        {
+            TBSetError(TBERR_NOMEM);
+            return NULL;
+        }
+    }
+
+    previous = *pContext;
+    i = 0;
+    while (i < count)
+    {
+        image = GetTBImageFromList(list, imageNames[i]);
+        if (!image)
+        {
+            TBSetError(TBERR_FILENOTFOUND);
+            return NULL;
+        }
+        x = (WORD)(left + (LONG)i * (pixelSize + spacing));
+        gadget = NewGadtoolsButtonFromTBImage(image, size, previous,
+                                              (UWORD)(firstGadgetID + i),
+                                              x, top,
+                                              (WORD)pixelSize, (WORD)pixelSize,
+                                              vi, tagList);
+        if (!gadget)
+            return NULL;
+        previous = gadget;
+        i++;
+    }
+
+    return *pContext;
+}

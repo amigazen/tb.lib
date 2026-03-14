@@ -724,7 +724,91 @@ tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
         scale from the nearest available size.
 
     SEE ALSO
-        gadtools.library/CreateGadgetA(), gadtools.library/FreeGadgets()
+        gadtools.library/CreateGadgetA(), gadtools.library/FreeGadgets(),
+        CreateToolbarFromTBImageList()
+
+tb.lib/CreateToolbarFromTBImageList         tb.lib/CreateToolbarFromTBImageList
+
+    NAME
+        CreateToolbarFromTBImageList -- Create a horizontal row of Gadtools
+        image buttons from AISS image names (no speedbar.gadget).
+
+    SYNOPSIS
+        head = CreateToolbarFromTBImageList(list, imageNames, count,
+                                             pContext, vi, firstGadgetID,
+                                             left, top, size, spacing, tagList);
+        D0      A0      A1         D0     A2        A3      D0    D2  D3   D4     D5    A4
+
+        struct Gadget *CreateToolbarFromTBImageList(TBImageList *list,
+                                                        STRPTR *imageNames,
+                                                        ULONG count,
+                                                        struct Gadget **pContext,
+                                                        APTR vi,
+                                                        UWORD firstGadgetID,
+                                                        WORD left,
+                                                        WORD top,
+                                                        ULONG size,
+                                                        LONG spacing,
+                                                        struct TagItem *tagList);
+
+    FUNCTION
+        Creates a horizontal row of Gadtools image buttons, one per image name.
+        Buttons are laid out left to right with optional spacing. Does not use
+        speedbar.gadget; the result is a linked gadget list suitable for
+        WA_Gadgets or AddGList(). If *pContext is NULL, CreateContext() is
+        called first so the caller can pass an uninitialized gadget pointer.
+        Caller frees the whole list with FreeGadgets(head). All images must
+        already be in the TBImageList (e.g. via AddTBImageToList()).
+
+    INPUTS
+        list - TBImageList containing the images (must already include each name).
+
+        imageNames - Array of count image name strings (e.g. "save", "open").
+
+        count - Number of buttons to create.
+
+        pContext - Address of a struct Gadget * pointer. If *pContext is NULL,
+            CreateContext() is called and *pContext is set to the context
+            gadget; buttons are then chained from it. If *pContext is already
+            a context gadget, new buttons are chained after it.
+
+        vi - VisualInfo from GetVisualInfoA(screen, NULL). Required.
+
+        firstGadgetID - Gadget ID for the first button; subsequent buttons use
+            firstGadgetID+1, firstGadgetID+2, ...
+
+        left, top - Position of the first button (left edge, top edge).
+
+        size - Image size flag: TBA_Size24, TBA_Size16, or TBA_Size32. Button
+            dimensions are the same as the pixel size for that flag.
+
+        spacing - Pixels between buttons (can be 0). Next button left edge is
+            left + (pixelSize + spacing) * index.
+
+        tagList - Optional tag list passed to each button (e.g. GA_Disabled).
+            Can be NULL.
+
+    RESULT
+        head - The head of the gadget list (*pContext), or NULL on error. Use
+            as WA_Gadgets in OpenWindowTagList() or pass to AddGList().
+
+    EXAMPLE
+        struct Gadget *glist = NULL;
+        STRPTR names[] = { "save", "open", "quit", NULL };
+
+        AddTBImageToList(imageList, "save");
+        AddTBImageToList(imageList, "open");
+        AddTBImageToList(imageList, "quit");
+        if (CreateToolbarFromTBImageList(imageList, names, 3, &glist, vi,
+                                            100, 10, 10, TBA_Size24, 2, NULL))
+        {
+            OpenWindowTagList(NULL, WA_Gadgets, glist, TAG_DONE);
+        }
+        /* On close: FreeGadgets(glist); */
+
+    SEE ALSO
+        NewGadtoolsButtonFromTBImage(), NewTBImageList(), AddTBImageToList(),
+        gadtools.library/CreateContext(), gadtools.library/FreeGadgets()
 
 tb.lib/GetTBImageName                                 tb.lib/GetTBImageName
 
