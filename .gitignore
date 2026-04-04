@@ -1,0 +1,10 @@
+output.txt
+*.o
+*.a
+*.map
+*.sym
+*.log
+*.bak
+*.tmp
+*.pdf
+examples/
