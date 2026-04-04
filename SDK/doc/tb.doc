@@ -1,57 +1,117 @@
 TABLE OF CONTENTS
 
+tb.lib/--background--
 tb.lib/NewTBImage
 tb.lib/DisposeTBImage
+tb.lib/GetTBImageName
 tb.lib/NewBitMapFromTBImage
+tb.lib/FreeBitMapFromTBImage
 tb.lib/NewBitmapImageFromTBImage
 tb.lib/NewSpeedButtonNodeFromTBImage
-tb.lib/NewGadtoolsButtonFromTBImage
 tb.lib/NewSpeedBarFromTBImageList
-tb.lib/GetTBImageName
+tb.lib/NewGadToolsButtonFromTBImage
+tb.lib/CreateToolbarFromTBImageList
 tb.lib/NewTBImageList
 tb.lib/DisposeTBImageList
 tb.lib/AddTBImageToList
 tb.lib/GetTBImageFromList
 tb.lib/GetAllBitMapsFromTBImageList
 tb.lib/GetAllBitmapImagesFromTBImageList
-tb.lib/FreeBitMapFromTBImage
-tb.lib/TBImagesExists
 tb.lib/TBErr
+tb.lib/TBImagesExists
+tb.lib/TBInit
+tb.lib/TBExit
+
+tb.lib/--background--
+
+    PURPOSE
+
+        tb.lib provides transparent handling of AISS (Amiga Image Storage
+        System) artwork for AmigaOS 3.x applications. Application
+        developers supply logical image names (for example "save", "copy",
+        "align_bottom") and obtain graphics.library BitMaps, BitmapImage
+        BOOPSI objects, speedbar.gadget button lists, GadTools image
+        buttons, or a full horizontal toolbar of GadTools buttons, without
+        hand-managing PNG files, palettes, or TBIMAGES: paths.
+
+        Images are loaded through the system datatype stack (PNG in the
+        Glowicons-style palette) from the volume referenced by the TBIMAGES:
+        assign. The library validates the assign and directory before use
+        and exposes a single error channel (TBErr) consistent with Amiga
+        negative error conventions.
+
+    OVERVIEW
+
+        * AISS and TBIMAGES:
+
+        AISS defines a naming scheme and on-disk layout for toolbar and UI
+        icon artwork. tb.lib maps each logical name to files under TBIMAGES:
+        (normal, selected, hovered, ghosted variants and optional list_
+        prefixes per AISS documentation). Applications depend on TBIMAGES:
+        being assigned; TBImagesExists() allows a fast check before opening
+        windows or building gadget lists.
+
+        * Opaque objects
+
+        TBImage and TBImageList are opaque pointer types. Their structures
+        are not published in the public header; access is only through
+        tb.lib entry points. That preserves room to evolve internals and
+        binary layout without breaking link compatibility for static clients.
+
+        * Multiple output forms
+
+        One loaded TBImage can feed several UI paths: raw BitMaps for custom
+        drawing or BltBitMap; BitmapImage objects for Intuition image gadgets
+        or layout; AllocSpeedButtonNodeA-compatible nodes and complete
+        speedbar.gadget objects; single GadTools GENERIC_KIND image buttons;
+        and CreateToolbarFromTBImageList() for a row of GadTools buttons
+        without using speedbar.gadget (similar in spirit to a "button bank"
+        of separate gadgets).
+
+        * Object-oriented building blocks
+
+        BitmapImage and speedbar.gadget integration use BOOPSI (Intuition
+        classes). GadTools buttons are created with CreateGadgetA and linked
+        into a gadget list; the toolbar helper optionally calls
+        CreateContext() when the caller passes a NULL gadget-list pointer.
+
+        * Per-process cache
+
+        TBImage instances are cached per process with reference counting.
+        Repeated requests for the same name, screen, precision, and size mask
+        share one TBImage, avoiding duplicate loads and memory. The cache is
+        not shared across processes; a future shared-library (.library) form
+        could extend that model.
+
+        * Error and environment checks
+
+        Failed calls set TBERR_* codes retrievable with TBErr(). Assign and
+        directory problems (missing TBIMAGES:, empty or invalid directory)
+        are distinguished from per-file load failures. Locking TBIMAGES: uses
+        pr_WindowPtr = (struct Window *)-1 where appropriate so missing
+        assigns do not raise a system volume requester.
+
+        * Initialization and lifetime
+
+        TBInit() opens intuition, graphics, datatypes, utility, dos,
+        gadtools, speedbar.gadget, and bitmap.image as required and primes
+        the cache. TBExit() disposes cached images and closes those bases.
+        Some entry points call TBInit() implicitly on first use; explicit
+        pairing at program start/end is still recommended for clarity.
+        tb.lib is currently a static link library only.
+
+        * Tags and sizing
+
+        Configuration uses TagItem lists (TBA_SizeMask, TBA_ImageNames, and
+        per-function tag passthrough where documented). Size flags select
+        24, 16, 32, or 256 pixel forms when available; missing sizes can be
+        satisfied by scaling from the nearest loaded size.
+
 
 tb.lib/NewTBImage                                         tb.lib/NewTBImage
 
     NAME
         NewTBImage -- Create a new TBImage object.
-
-    INTRODUCTION
-        The tb.lib provides an easy-to-use API for working with AISS
-        (Amiga Image Storage System) images in AmigaOS applications.
-
-        TBImage and TBImageList are opaque pointer types. The structures
-        are not defined in the public header file - you must work with them
-        only through the provided tb.lib functions. Do not attempt to
-        access internal fields or free the structures directly. This design
-        allows the library to maintain binary compatibility across versions
-        while evolving the internal implementation.
-
-        All functions follow the Amiga API naming conventions:
-        - New/Dispose for object creation and cleanup
-        - Pointer-only access to opaque structures
-        - Tag-based configuration using TagItem lists
-
-        CACHING:
-        The library implements automatic per-process caching of TBImage
-        objects. When multiple clients in the same process (or sub-tasks
-        spawned by that process) request the same image (same name, screen,
-        precision, and size mask), they share the same TBImage object with
-        reference counting. This avoids duplicate loading of the same image
-        data and reduces memory usage.
-
-        The cache is process-local - each process that links the static
-        library has its own cache. System-wide sharing across multiple
-        processes would require converting to a shared library (.library)
-        and is not currently implemented.
-
 
     SYNOPSIS
         image = NewTBImage(imageName, screen, precision, tagList);
@@ -621,17 +681,17 @@ tb.lib/NewSpeedBarFromTBImageList           tb.lib/NewSpeedBarFromTBImageList
     SEE ALSO
         speedbar_gc.doc, NewSpeedButtonNodeFromTBImage(), NewTBImageList()
 
-tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
+tb.lib/NewGadToolsButtonFromTBImage         tb.lib/NewGadToolsButtonFromTBImage
 
     NAME
-        NewGadtoolsButtonFromTBImage -- Create a new Gadtools button gadget for this image.
+        NewGadToolsButtonFromTBImage -- Create a new GadTools button gadget for this image.
 
     SYNOPSIS
-        gadget = NewGadtoolsButtonFromTBImage(image, size, previous, gadgetID,
+        gadget = NewGadToolsButtonFromTBImage(image, size, previous, gadgetID,
                                                 left, top, width, height, vi, tagList);
         D0                            A0     D0    A1        D0        D2   D3  D4    D5     A2  A3
 
-        struct Gadget *NewGadtoolsButtonFromTBImage(TBImage *image,
+        struct Gadget *NewGadToolsButtonFromTBImage(TBImage *image,
                                                      ULONG size,
                                                      struct Gadget *previous,
                                                      UWORD gadgetID, WORD left,
@@ -639,7 +699,7 @@ tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
                                                      APTR vi, struct TagItem *tagList);
 
     FUNCTION
-        This function creates a Gadtools BUTTON_KIND gadget using the normal
+        This function creates a GadTools BUTTON_KIND gadget using the normal
         and selected states of the TBImage for the specified size. The gadget
         is linked to the previous gadget and is ready to be added to a window's
         gadget list.
@@ -672,7 +732,7 @@ tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
         height - Height of the gadget. Should match the image size (24, 16, 32, etc.).
 
         vi - VisualInfo pointer obtained from GetVisualInfoA(). This is
-            required for Gadtools gadgets.
+            required for GadTools gadgets.
 
         tagList - Additional tag items to pass to CreateGadgetA(). Can be
             NULL. Common tags:
@@ -697,7 +757,7 @@ tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
             {
                 glist = NULL;
                 CreateContext(&glist);
-                buttonGadget = NewGadtoolsButtonFromTBImage(image, TBA_Size24,
+                buttonGadget = NewGadToolsButtonFromTBImage(image, TBA_Size24,
                                                              glist, 1,
                                                              10, 10, 24, 24,
                                                              vi, NULL);
@@ -730,7 +790,7 @@ tb.lib/NewGadtoolsButtonFromTBImage         tb.lib/NewGadtoolsButtonFromTBImage
 tb.lib/CreateToolbarFromTBImageList         tb.lib/CreateToolbarFromTBImageList
 
     NAME
-        CreateToolbarFromTBImageList -- Create a horizontal row of Gadtools
+        CreateToolbarFromTBImageList -- Create a horizontal row of GadTools
         image buttons from AISS image names (no speedbar.gadget).
 
     SYNOPSIS
@@ -752,7 +812,7 @@ tb.lib/CreateToolbarFromTBImageList         tb.lib/CreateToolbarFromTBImageList
                                                         struct TagItem *tagList);
 
     FUNCTION
-        Creates a horizontal row of Gadtools image buttons, one per image name.
+        Creates a horizontal row of GadTools image buttons, one per image name.
         Buttons are laid out left to right with optional spacing. Does not use
         speedbar.gadget; the result is a linked gadget list suitable for
         WA_Gadgets or AddGList(). If *pContext is NULL, CreateContext() is
@@ -807,7 +867,7 @@ tb.lib/CreateToolbarFromTBImageList         tb.lib/CreateToolbarFromTBImageList
         /* On close: FreeGadgets(glist); */
 
     SEE ALSO
-        NewGadtoolsButtonFromTBImage(), NewTBImageList(), AddTBImageToList(),
+        NewGadToolsButtonFromTBImage(), NewTBImageList(), AddTBImageToList(),
         gadtools.library/CreateContext(), gadtools.library/FreeGadgets()
 
 tb.lib/GetTBImageName                                 tb.lib/GetTBImageName
@@ -1461,4 +1521,63 @@ tb.lib/TBErr                                             tb.lib/TBErr
         returns NULL or FALSE to get the relevant error code.
 
     SEE ALSO
-        dos.library/IoErr()
+        dos.library/IoErr(), TBInit(), TBExit()
+
+tb.lib/TBInit                                             tb.lib/TBInit
+
+    NAME
+        TBInit -- Open required libraries and initialize the image cache.
+
+    SYNOPSIS
+        TBInit();
+
+        VOID TBInit(VOID);
+
+    FUNCTION
+        Opens intuition.library, graphics.library, datatypes.library,
+        utility.library, dos.library, gadtools.library, gadgets/speedbar.gadget,
+        and images/bitmap.image (bitmap.image class). Initializes the
+        per-process TBImage cache. Safe to call multiple times; repeated
+        opens are not guarded (call once per program, or rely on automatic
+        first-use initialization from other tb.lib entry points).
+
+        Call TBExit() before program exit to close libraries and flush the
+        cache, or rely on process teardown.
+
+    INPUTS
+        None.
+
+    RESULT
+        None.
+
+    SEE ALSO
+        TBExit(), NewTBImage(), NewTBImageList()
+
+tb.lib/TBExit                                             tb.lib/TBExit
+
+    NAME
+        TBExit -- Close libraries and dispose cached TBImage objects.
+
+    SYNOPSIS
+        TBExit();
+
+        VOID TBExit(VOID);
+
+    FUNCTION
+        Disposes all TBImage objects still held in the per-process cache,
+        then closes bitmap.image, gadtools.library, speedbar.gadget,
+        dos, utility, datatypes, graphics, and intuition libraries opened
+        by TBInit().
+
+        Call after you are done using tb.lib (typically once at program
+        exit). Do not use tb.lib after TBExit() without calling TBInit()
+        again.
+
+    INPUTS
+        None.
+
+    RESULT
+        None.
+
+    SEE ALSO
+        TBInit(), DisposeTBImage(), DisposeTBImageList()

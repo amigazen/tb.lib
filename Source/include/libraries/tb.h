@@ -96,6 +96,19 @@ struct Gadget *NewGadtoolsButtonFromTBImage(TBImage *image, ULONG size,
                                              WORD top, WORD width, WORD height,
                                              APTR vi, struct TagItem *tagList);
 
+/* Toolbar: horizontal row of Gadtools image buttons (no speedbar.gadget) */
+struct Gadget *CreateToolbarFromTBImageList(TBImageList *list,
+                                                STRPTR *imageNames,
+                                                ULONG count,
+                                                struct Gadget **pContext,
+                                                APTR vi,
+                                                UWORD firstGadgetID,
+                                                WORD left,
+                                                WORD top,
+                                                ULONG size,
+                                                LONG spacing,
+                                                struct TagItem *tagList);
+
 /* TBImageList object management */
 TBImageList *NewTBImageList(struct Screen *screen, ULONG precision,
                              struct TagItem *tagList);
