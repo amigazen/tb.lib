@@ -90,21 +90,15 @@ TBImage *NewTBImage(STRPTR imageName, struct Screen *screen,
     cacheEntry = TBFindCacheEntry(imageName, actualScreen, precision, sizeMask);
     if (cacheEntry)
     {
-        /* Found in cache - increment refcount and return */
-        Printf("DEBUG: NewTBImage: Found '%s' in cache (refcount now: %lu)\n", 
-               imageName, cacheEntry->tice_Image->tbi_RefCount + 1);
         TBIncrementRefCount(cacheEntry->tice_Image);
         return cacheEntry->tice_Image;
     }
     
     /* Not in cache - create new image */
-    Printf("DEBUG: NewTBImage: Creating new TBImage for '%s' (sizeMask=0x%lx, precision=%lu)\n",
-           imageName, sizeMask, precision);
     image = (TBImage *)AllocMem(sizeof(TBImage), MEMF_CLEAR);
     if (!image)
     {
         TBSetError(TBERR_NOMEM);
-        Printf("ERROR: NewTBImage: Failed to allocate TBImage structure for '%s'\n", imageName);
         return NULL;
     }
     
@@ -130,7 +124,6 @@ TBImage *NewTBImage(STRPTR imageName, struct Screen *screen,
     
     /* Add to cache */
     TBAddCacheEntry(imageName, actualScreen, precision, sizeMask, image);
-    Printf("DEBUG: NewTBImage: Successfully created and cached TBImage for '%s'\n", imageName);
     
     return image;
 }

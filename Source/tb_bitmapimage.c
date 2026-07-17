@@ -11,7 +11,6 @@
 #include <proto/intuition.h>
 #include <proto/datatypes.h>
 #include <proto/exec.h>
-#include <proto/dos.h>
 #include <intuition/imageclass.h>
 #include <images/bitmap.h>
 #include <proto/bitmap.h>
@@ -60,11 +59,6 @@ Object *NewBitmapImageFromTBImage(TBImage *image, ULONG size,
         TBSetError(TBERR_FILENOTFOUND);
         return NULL;
     }
-    
-    /* Log the image path being loaded */
-    Printf("DEBUG: NewBitmapImageFromTBImage: Loading image from path: %s\n", imagePath);
-    Printf("DEBUG:   imageName='%s', size=%lu, state=%lu\n", 
-           image->tbi_ImageName ? image->tbi_ImageName : "(null)", size, state);
     
     /* Build tag list for bitmapimage class */
     /* Single path: Always use BITMAP_SourceFile - bitmapimage handles datatypes loading */
@@ -135,18 +129,9 @@ Object *NewBitmapImageFromTBImage(TBImage *image, ULONG size,
     
     if (!bitmapImage)
     {
-        LONG ioErr;
-        ioErr = IoErr();
-        Printf("ERROR: NewBitmapImageFromTBImage: NewObjectA failed for image '%s' (size=%lu, state=%lu)\n",
-               image->tbi_ImageName ? image->tbi_ImageName : "(null)", size, state);
-        Printf("ERROR:   IoErr() = %ld\n", ioErr);
         TBSetError(TBERR_INVALIDIMAGE);
-        /* Don't cache NULL pointer - leave it as NULL so it can be retried */
         return NULL;
     }
-    
-    Printf("DEBUG: NewBitmapImageFromTBImage: Successfully created bitmapimage object for '%s'\n",
-           image->tbi_ImageName ? image->tbi_ImageName : "(null)");
     
     /* Cache the object only if creation succeeded */
     image->tbi_BitmapImages[sizeIndex][stateIndex] = bitmapImage;

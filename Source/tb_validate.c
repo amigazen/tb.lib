@@ -16,9 +16,14 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
+/* Cache successful TBIMAGES: check so NewTBImage is not Lock+Examine per image */
+static BOOL TBImagesChecked = FALSE;
+static LONG TBImagesCheckResult = TBERR_ASSIGNNOTFOUND;
+
 /*
 ** TBImagesExists - Check if TBIMAGES: assign exists and is valid
 ** Uses pr_WindowPtr = (struct Window *)-1 during Lock to suppress requesters.
+** Successful results are cached for the process lifetime.
 */
 LONG TBImagesExists(VOID)
 {
@@ -26,6 +31,9 @@ LONG TBImagesExists(VOID)
     struct FileInfoBlock *fib;
     struct Process *proc;
     struct Window *saved_window;
+
+    if (TBImagesChecked && TBImagesCheckResult == TBERR_NOERROR)
+        return TBERR_NOERROR;
 
     if (!DOSBase)
     {
@@ -78,7 +86,9 @@ LONG TBImagesExists(VOID)
     
     FreeMem(fib, sizeof(struct FileInfoBlock));
     UnLock(lock);
-    
+
+    TBImagesChecked = TRUE;
+    TBImagesCheckResult = TBERR_NOERROR;
     return TBERR_NOERROR;
 }
 

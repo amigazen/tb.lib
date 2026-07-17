@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <proto/dos.h>
+#include <dos/dos.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
 #include <proto/exec.h>
@@ -136,8 +137,7 @@ VOID ScanTBImagesDirectory(struct List *imageList, ULONG *count)
     /* Examine directory */
     if (Examine(lock, fib))
     {
-        Printf("Scanning TBIMAGES: directory...\n");
-        Printf("  Directory examined successfully\n");
+        Printf("Scanning TBIMAGES:...\n");
         /* Scan for image files */
         /* Clear any previous error */
         SetIoErr(0);
@@ -217,7 +217,6 @@ VOID ScanTBImagesDirectory(struct List *imageList, ULONG *count)
                             AllocMem(sizeof(struct ImageNameNode), MEMF_CLEAR);
                         if (node)
                         {
-                            /* Initialize node structure */
                             node->inn_Node.ln_Succ = NULL;
                             node->inn_Node.ln_Pred = NULL;
                             node->inn_Node.ln_Type = 0;
@@ -226,7 +225,6 @@ VOID ScanTBImagesDirectory(struct List *imageList, ULONG *count)
                             node->inn_Name = baseName;
                             AddTail(imageList, (struct Node *)node);
                             imageCount++;
-                            Printf("    Added image: %s (from %s)\n", baseName, name);
                         }
                         else
                         {
@@ -241,9 +239,9 @@ VOID ScanTBImagesDirectory(struct List *imageList, ULONG *count)
             }
         }
         
-        /* Check if ExNext loop ended due to error */
+        /* ExNext ends with ERROR_NO_MORE_ENTRIES (232) - that is normal, not a warning */
         ioError = IoErr();
-        if (ioError != 0)
+        if (ioError != 0 && ioError != ERROR_NO_MORE_ENTRIES)
         {
             Printf("WARNING: ExNext() error during scan: %ld\n", ioError);
         }
@@ -268,7 +266,7 @@ VOID ScanTBImagesDirectory(struct List *imageList, ULONG *count)
         lockOpened = FALSE;
     }
     
-    Printf("Total images found: %lu\n", imageCount);
+    Printf("Found %lu unique AISS image names\n", imageCount);
     *count = imageCount;
 }
 
@@ -309,72 +307,12 @@ struct Node *CreateSpeedButtonNode(struct MainWindow *mw, STRPTR imageName, UWOR
 
     if (!mw || !imageName || !mw->mw_TBImageList)
         return NULL;
-    /* SBNA_Help is stored by the speedbar; use stable helpText if provided, else imageName */
     help = (helpText != NULL) ? helpText : imageName;
-    /* Get TBImage from the image list */
-    Printf("DEBUG: CreateSpeedButtonNode: imageName='%s' (buttonID=%u) calling GetTBImageFromList\n",
-           imageName, buttonID);
     tbImage = GetTBImageFromList(mw->mw_TBImageList, imageName);
-    Printf("DEBUG: CreateSpeedButtonNode: GetTBImageFromList('%s') returned tbImage=%08lX\n",
-           imageName, (unsigned long)tbImage);
     if (!tbImage)
-    {
-        Printf("ERROR: CreateSpeedButtonNode: GetTBImageFromList failed for '%s'\n", imageName);
         return NULL;
-    }
-    /* Use TB library helper function to create speedbar button node; help must stay valid for node life */
     buttonNode = NewSpeedButtonNodeFromTBImage(tbImage, TBA_Size24, buttonID, help, NULL, NULL);
-    if (!buttonNode)
-    {
-        Printf("ERROR: CreateSpeedButtonNode: NewSpeedButtonNodeFromTBImage failed for '%s' (error: %ld)\n", 
-               imageName, TBErr());
-        return NULL;
-    }
-    
     return buttonNode;
-}
-
-/*
-** GetImageNameByIndex - Resolve image name by list index from ImageNameList.
-** Avoids using listview node content (ln_Name) which may be modified by the listview.
-** Returns TRUE if index valid and name copied into buf, FALSE otherwise.
-*/
-BOOL GetImageNameByIndex(struct MainWindow *mw, UWORD index, char *buf, ULONG bufSize)
-{
-    struct Node *node;
-    ULONG i;
-    struct ImageNameNode *inn;
-    
-    if (!mw || !buf || bufSize == 0)
-        return FALSE;
-    buf[0] = '\0';
-    Printf("DEBUG: GetImageNameByIndex: index=%u list lh_Head=%08lX\n",
-           index, (unsigned long)mw->mw_ImageNameList.lh_Head);
-    node = mw->mw_ImageNameList.lh_Head;
-    i = 0;
-    while (node->ln_Succ && i < (ULONG)index)
-    {
-        node = node->ln_Succ;
-        i++;
-    }
-    if (!node->ln_Succ || i != (ULONG)index)
-    {
-        Printf("DEBUG: GetImageNameByIndex: index %u not found (i=%lu node->ln_Succ=%08lX)\n",
-               index, i, (unsigned long)(node ? node->ln_Succ : NULL));
-        return FALSE;
-    }
-    inn = (struct ImageNameNode *)node;
-    if (!inn || !inn->inn_Name)
-    {
-        Printf("DEBUG: GetImageNameByIndex: node %08lX inn=%08lX inn_Name=%08lX\n",
-               (unsigned long)node, (unsigned long)inn, (unsigned long)(inn ? inn->inn_Name : NULL));
-        return FALSE;
-    }
-    strncpy(buf, inn->inn_Name, bufSize - 1);
-    buf[bufSize - 1] = '\0';
-    Printf("DEBUG: GetImageNameByIndex: index=%u -> node=%08lX inn_Name='%s' buf='%s'\n",
-           index, (unsigned long)node, inn->inn_Name, buf);
-    return TRUE;
 }
 
 /*
@@ -472,8 +410,6 @@ struct MainWindow *OpenMainWindow(VOID)
         return NULL;
     }
     
-    Printf("Found %lu images in TBIMAGES: directory\n", mw->mw_ImageCount);
-    
     screen = LockPubScreen(NULL);
     if (!screen)
     {
@@ -502,6 +438,7 @@ struct MainWindow *OpenMainWindow(VOID)
     }
     
     /* Add every image to TBImageList so all can appear as speedbar buttons */
+    Printf("Registering %lu images with TBImageList...\n", mw->mw_ImageCount);
     node = mw->mw_ImageNameList.lh_Head;
     while (node->ln_Succ != NULL)
     {
@@ -513,6 +450,7 @@ struct MainWindow *OpenMainWindow(VOID)
         }
         node = node->ln_Succ;
     }
+    Printf("TBImageList ready\n");
     
     /* Open window */
     mw->mw_Window = OpenWindowTags(NULL,
@@ -540,7 +478,8 @@ struct MainWindow *OpenMainWindow(VOID)
         return NULL;
     }
     
-    /* Build rows of speedbars (8 buttons per row). Each row gets its own list and gadget. */
+    /* Build rows of speedbars (BUTTONS_PER_ROW buttons per row). */
+    Printf("Building speedbar rows (%ld buttons per row)...\n", (long)BUTTONS_PER_ROW);
     {
         ULONG row;
         ULONG col;
@@ -548,10 +487,12 @@ struct MainWindow *OpenMainWindow(VOID)
         struct Node *buttonNode;
         struct Node *next;
         Object *rowGadget;
+        ULONG buttonsMade;
 
         node = mw->mw_ImageNameList.lh_Head;
         row = 0;
         col = 0;
+        buttonsMade = 0;
         NewList(&mw->mw_SpeedbarLists[row]);
         while (node->ln_Succ != NULL && row < MAX_SPEEDBAR_ROWS)
         {
@@ -560,7 +501,10 @@ struct MainWindow *OpenMainWindow(VOID)
             {
                 buttonNode = CreateSpeedButtonNode(mw, inn->inn_Name, mw->mw_NextButtonID++, inn->inn_Name);
                 if (buttonNode)
+                {
                     AddTail(&mw->mw_SpeedbarLists[row], buttonNode);
+                    buttonsMade++;
+                }
                 col++;
                 if (col >= BUTTONS_PER_ROW)
                 {
@@ -568,6 +512,7 @@ struct MainWindow *OpenMainWindow(VOID)
                     rowGadget = CreateSpeedbarRowGadget(mw, &mw->mw_SpeedbarLists[row], (WORD)rowTop);
                     if (!rowGadget)
                     {
+                        Printf("ERROR: CreateSpeedbarRowGadget failed for row %lu\n", row);
                         node = mw->mw_SpeedbarLists[row].lh_Head;
                         while (node->ln_Succ != NULL)
                         {
@@ -598,6 +543,7 @@ struct MainWindow *OpenMainWindow(VOID)
             }
             else
             {
+                Printf("ERROR: CreateSpeedbarRowGadget failed for final row %lu\n", row);
                 node = mw->mw_SpeedbarLists[row].lh_Head;
                 while (node->ln_Succ != NULL)
                 {
@@ -608,6 +554,7 @@ struct MainWindow *OpenMainWindow(VOID)
             }
         }
         mw->mw_SpeedbarRowCount = row;
+        Printf("Created %lu speedbar rows (%lu buttons)\n", row, buttonsMade);
     }
     
     /* Add speedbar row gadgets to window */
@@ -625,12 +572,13 @@ struct MainWindow *OpenMainWindow(VOID)
         }
     }
     
-    /* Row below speedbars: one Gadtools button (NewGadtoolsButtonFromTBImage) + raw BitMap (NewBitMapFromTBImage) */
+    /* Row below speedbars: one Gadtools button + raw BitMap sample */
     mw->mw_OtherControlsTop = (WORD)(mw->mw_Window->BorderTop + 5 + (LONG)mw->mw_SpeedbarRowCount * 32);
     {
-        firstInn = (struct ImageNameNode *)mw->mw_ImageNameList.lh_Head->ln_Succ;
-        if (firstInn && firstInn->inn_Name)
+        firstInn = (struct ImageNameNode *)mw->mw_ImageNameList.lh_Head;
+        if (firstInn && firstInn->inn_Node.ln_Succ != NULL && firstInn->inn_Name)
         {
+            Printf("Sample controls from image '%s'...\n", firstInn->inn_Name);
             firstImage = GetTBImageFromList(mw->mw_TBImageList, firstInn->inn_Name);
             if (firstImage)
             {
@@ -649,17 +597,27 @@ struct MainWindow *OpenMainWindow(VOID)
                     {
                         AddGList(mw->mw_Window, mw->mw_GadtoolsList, -1, -1, NULL);
                         RefreshGList(mw->mw_GadtoolsList, mw->mw_Window, NULL, -1);
+                        Printf("  Gadtools button OK\n");
                     }
+                    else
+                        Printf("  WARNING: NewGadtoolsButtonFromTBImage failed (%ld)\n", TBErr());
                 }
                 mw->mw_RawBitmap = NewBitMapFromTBImage(firstImage, TBA_Size24,
                                                         TB_STATE_NORMAL, FALSE);
+                if (mw->mw_RawBitmap)
+                    Printf("  Raw BitMap OK\n");
+                else
+                    Printf("  WARNING: NewBitMapFromTBImage failed (%ld)\n", TBErr());
             }
+            else
+                Printf("  WARNING: GetTBImageFromList failed for sample (%ld)\n", TBErr());
         }
     }
     
     UnlockPubScreen(NULL, screen);
     
-    Printf("Main window opened with %lu images\n", mw->mw_ImageCount);
+    Printf("Ready: %lu images, %lu speedbar rows\n",
+           mw->mw_ImageCount, mw->mw_SpeedbarRowCount);
     
     return mw;
 }
